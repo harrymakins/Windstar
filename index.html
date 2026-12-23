@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Wind star</title>
-<meta name="claude:search" content="A wind star calculator for pilots. Enter wind direction, wind speed and true airspeed, and it draws a star of tracks around the compass with the heading to steer and the groundspeed on each one. Tap or drag a track to get heading, drift correction, headwind, crosswind and leg time for a diversion. Further tabs work out a 1 in 60 track error correction, climb and descent time and distance, and runway headwind and crosswind. Also known as a flight computer or drift calculator.">
+<meta name="claude:search" content="A wind star calculator for pilots. Enter wind direction, wind speed and true airspeed, and it draws a star of tracks around the compass with the heading to steer and the groundspeed on each one. Tap or drag a track to get heading, drift correction, headwind, crosswind and leg time for a diversion. Further tabs plan a diversion with heading, arrival time and fuel, work out a 1 in 60 track error correction, climb and descent profiles, runway headwind and crosswind, and altitude, airspeed and unit conversions. Also known as a flight computer or drift calculator.">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Wind star">
@@ -96,6 +96,10 @@ body {
 .pill { border-radius: 8px; padding: 8px 12px; font-size: 14px; font-weight: 700; border: 1.5px solid currentColor; }
 .pill.good { color: var(--good); }
 .pill.warn { color: var(--warn); }
+.field .entry input[type=time] { width: 124px; font-size: 18px; }
+.field .entry select { width: auto; min-width: 84px; font: 700 15px var(--font-display); padding: 0 6px; text-align: left; -moz-appearance: auto; appearance: auto; }
+.conv { grid-column: 1 / -1; margin: 0; font-size: 14px; color: var(--muted); }
+.conv b { color: var(--ink); }
 .link-btn { align-self: flex-start; height: 36px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--paper); color: var(--ink); font: 700 13px var(--font-display); cursor: pointer; }
 .app {
   flex: 1 0 auto; display: grid; gap: 16px; padding: 16px;
@@ -127,7 +131,7 @@ h1 { font-size: 15px; letter-spacing: .12em; text-transform: uppercase; margin: 
 .field label { font-size: 14px; color: var(--muted); }
 .field .unit { font-size: 12px; }
 .entry { display: flex; align-items: center; gap: 6px; }
-.entry input[type=number] {
+.entry input[type=number], .entry input[type=time], .entry select {
   width: 84px; height: 40px; text-align: center; font: 700 22px var(--font-num);
   color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 8px;
   -moz-appearance: textfield; appearance: textfield;
@@ -213,9 +217,11 @@ dl { margin: 0; }
 <div class="shell" id="shell">
 <nav class="tabs" aria-label="Tools">
   <a href="#wind-star" data-view="wind-star">Wind star</a>
+  <a href="#diversion" data-view="diversion">Diversion</a>
   <a href="#track-error" data-view="track-error">Track error</a>
   <a href="#climb-descent" data-view="climb-descent">Climb and descent</a>
   <a href="#runway-wind" data-view="runway-wind">Runway wind</a>
+  <a href="#conversions" data-view="conversions">Conversions</a>
 </nav>
 <main class="app" id="view-wind-star">
   <section class="star-wrap" aria-label="Wind star">
@@ -280,9 +286,11 @@ dl { margin: 0; }
     </section>
   </aside>
 </main>
+<section class="tool" id="view-diversion" aria-label="Diversion" hidden></section>
 <section class="tool" id="view-track-error" aria-label="Track error" hidden></section>
 <section class="tool pair" id="view-climb-descent" aria-label="Climb and descent" hidden></section>
 <section class="tool" id="view-runway-wind" aria-label="Runway wind" hidden></section>
+<section class="tool pair" id="view-conversions" aria-label="Conversions" hidden></section>
 </div>
 
 <script>
@@ -293,12 +301,28 @@ dl { margin: 0; }
   var state = { wd: 270, ws: 20, tas: 100, trk: 45, dist: 25, step: 45, sel: 1,
     gone: 20, off: 2, togo: 30, hdg: 90, side: -1,           // track error (side: -1 left of track, 1 right)
     clh: 3000, clr: 500, clg: 75, deh: 3000, der: 500, deg: 100, // climb and descent
-    rwy: 24, xlim: 15 };                                      // runway wind
+    clm: 0, cld: 7.5, cla: 5, dem: 0, ded: 10, dea: 3,        // what is known: 0 rate, 1 distance, 2 gradient or angle
+    rwy: 24, xlim: 15,                                        // runway wind
+    dvt: -1, dvz: 0, fb: 35, fob: 100,                        // diversion (dvt: minutes after midnight, -1 = clock; dvz: 0 UTC, 1 local)
+    alt: 2000, qnh: 1013, oat: 15, ias: 100,                  // altitude and airspeed
+    cvd: 10, cvdu: 0, cvs: 100, cvsu: 0, cvh: 3000, cvhu: 0, cvf: 50, cvfu: 0, cvp: 1013, cvpu: 0, cvt: 15, cvtu: 0 };
   var SPEC = { gone: { min: 0.1, max: 999, dec: 1 }, off: { min: 0, max: 99, dec: 1 }, togo: { min: 0.1, max: 999, dec: 1 }, hdg: { wrap: 1 },
     clh: { min: 100, max: 30000 }, clr: { min: 50, max: 5000 }, clg: { min: 20, max: 400 },
     deh: { min: 100, max: 30000 }, der: { min: 50, max: 5000 }, deg: { min: 20, max: 400 },
-    rwy: { rwy: 1 }, xlim: { min: 0, max: 60 } };
-  var VIEWS = ['wind-star', 'track-error', 'climb-descent', 'runway-wind'];
+    cld: { min: 0.1, max: 500, dec: 1 }, cla: { min: 0.5, max: 30, dec: 1 }, ded: { min: 0.1, max: 500, dec: 1 }, dea: { min: 0.5, max: 15, dec: 1 },
+    rwy: { rwy: 1 }, xlim: { min: 0, max: 60 }, fb: { min: 0, max: 999, dec: 1 }, fob: { min: 0, max: 9999, dec: 1 },
+    alt: { min: -1000, max: 30000 }, qnh: { min: 900, max: 1080 }, oat: { min: -60, max: 60 }, ias: { min: 20, max: 400 },
+    cvd: { min: 0, max: 99999, dec: 2 }, cvs: { min: 0, max: 99999, dec: 2 }, cvh: { min: -99999, max: 99999, dec: 2 },
+    cvf: { min: 0, max: 99999, dec: 2 }, cvp: { min: 0, max: 99999, dec: 2 }, cvt: { min: -999, max: 9999, dec: 1 } };
+  // unit tables: [name, how many base units in one of these]
+  var CONV = [
+    { k: 'cvd', label: 'Distance', units: [['NM', 1], ['km', 1 / 1.852], ['statute mi', 1.609344 / 1.852]] },
+    { k: 'cvs', label: 'Speed', units: [['kt', 1], ['mph', 1.609344 / 1.852], ['km/h', 1 / 1.852]] },
+    { k: 'cvh', label: 'Height', units: [['ft', 1], ['m', 1 / 0.3048]] },
+    { k: 'cvf', label: 'Fuel', units: [['litres', 1], ['US gal', 3.785412], ['imp gal', 4.54609]] },
+    { k: 'cvp', label: 'Pressure', units: [['hPa', 1], ['inHg', 33.8639]] },
+    { k: 'cvt', label: 'Temperature', units: [['°C', 1], ['°F', 1]] } ];
+  var VIEWS = ['wind-star', 'diversion', 'track-error', 'climb-descent', 'runway-wind', 'conversions'];
   var $ = function (id) { return document.getElementById(id); };
 
   // Wind triangle. Returns null when the track cannot be flown.
@@ -412,7 +436,36 @@ dl { margin: 0; }
   function th(x) { return Math.round(x).toLocaleString('en-GB'); }
   function work(lines) { return '<h3>How it is worked out</h3>' + lines.map(function (l) { return '<p>' + l + '</p>'; }).join(''); }
 
+  function knownSeg(key, third) {
+    return '<div class="row"><span>I know the</span><div class="seg" role="group" aria-label="Known value">' +
+      '<button type="button" data-key="' + key + '" data-val="0" id="' + key + '0">Rate</button><button type="button" data-key="' + key + '" data-val="1" id="' + key + '1">Distance</button>' +
+      '<button type="button" data-key="' + key + '" data-val="2" id="' + key + '2">' + third + '</button></div></div>';
+  }
+  function wrapf(id, html) { return '<div id="w-' + id + '">' + html + '</div>'; }
+
   function buildTools() {
+    $('view-diversion').innerHTML =
+      '<div class="tool-main"><div class="card track"><h2>Diversion</h2><div class="pills" id="dv-pills"></div><dl class="out" id="dv-out"></dl><div class="work" id="dv-work"></div></div></div>' +
+      '<aside class="side"><div class="card"><h2>To the alternate</h2>' +
+        fld('dv-trk', 'trk', 'Track', '°', 5) + fld('dv-dist', 'dist', 'Distance', 'NM', 1) +
+        '<div class="field"><label for="dv-time">Time now</label><div class="entry"><input id="dv-time" type="time"><button class="link-btn" id="dv-now" type="button">Now</button></div></div>' +
+        '<div class="row"><span>Clock</span><div class="seg" role="group" aria-label="Clock"><button type="button" data-key="dvz" data-val="0" id="dvz0">UTC</button><button type="button" data-key="dvz" data-val="1" id="dvz1">Local</button></div></div>' +
+        fld('fb', 'fb', 'Fuel burn', 'per hour', 1) + fld('fob', 'fob', 'Fuel on board', 'same units', 5) +
+      '</div><div class="card"><h2>Wind and airspeed</h2>' +
+        fld('dv-wd', 'wd', 'Wind from', '°', 10) + fld('dv-ws', 'ws', 'Wind speed', 'kt', 1) + fld('dv-tas', 'tas', 'True airspeed', 'kt', 5) +
+        '<p class="note">Track, distance, wind and airspeed are shared with the wind star. Fuel can be in litres or gallons, as long as burn and fuel on board match.</p>' +
+      '</div></aside>';
+
+    $('view-conversions').innerHTML =
+      '<div class="card"><h2>Altitude and airspeed</h2>' +
+        fld('alt', 'alt', 'Altitude', 'ft', 500) + fld('qnh', 'qnh', 'QNH', 'hPa', 1) + fld('oat', 'oat', 'Outside air temperature', '°C', 1) + fld('ias', 'ias', 'Indicated airspeed', 'kt', 5) +
+        '<dl class="out" id="al-out"></dl><button class="link-btn" type="button" id="use-tas"></button><div class="work" id="al-work"></div></div>' +
+      '<div class="card"><h2>Units</h2>' + CONV.map(function (c) {
+        return '<div class="field"><label for="' + c.k + '">' + c.label + '</label><div class="entry"><input id="' + c.k + '" data-k="' + c.k + '" type="number" inputmode="decimal" step="any">' +
+          '<select id="' + c.k + 'u" data-key="' + c.k + 'u" aria-label="' + c.label + ' unit">' + c.units.map(function (u, i) { return '<option value="' + i + '">' + u[0] + '</option>'; }).join('') + '</select></div>' +
+          '<p class="conv" id="' + c.k + '-out"></p></div>';
+      }).join('') + '<p class="note">Fuel weight assumes avgas at 0.72 kg per litre.</p></div>';
+
     $('view-track-error').innerHTML =
       '<div class="tool-main">' +
         '<div class="card"><h2>Picture (not to scale)</h2><svg class="dg" id="te-svg" viewBox="0 0 720 250" role="img" aria-label="Track error diagram"></svg></div>' +
@@ -426,14 +479,16 @@ dl { margin: 0; }
       '</div></aside>';
 
     $('view-climb-descent').innerHTML =
-      '<div class="card"><h2>Climb</h2>' +
-        fld('clh', 'clh', 'Height to gain', 'ft', 500) + fld('clr', 'clr', 'Rate of climb', 'ft/min', 50) + fld('clg', 'clg', 'Groundspeed in climb', 'kt', 5) +
+      '<div class="card"><h2>Climb</h2>' + knownSeg('clm', 'Gradient') +
+        fld('clh', 'clh', 'Height to gain', 'ft', 500) + fld('clg', 'clg', 'Groundspeed in climb', 'kt', 5) +
+        wrapf('clr', fld('clr', 'clr', 'Rate of climb', 'ft/min', 50)) + wrapf('cld', fld('cld', 'cld', 'Distance available', 'NM', 1)) + wrapf('cla', fld('cla', 'cla', 'Climb gradient', '%', 0.5)) +
         '<dl class="out" id="cl-out"></dl><div class="work" id="cl-work"></div></div>' +
-      '<div class="card"><h2>Descent</h2>' +
-        fld('deh', 'deh', 'Height to lose', 'ft', 500) + fld('der', 'der', 'Rate of descent', 'ft/min', 50) + fld('deg', 'deg', 'Groundspeed in descent', 'kt', 5) +
+      '<div class="card"><h2>Descent</h2>' + knownSeg('dem', 'Angle') +
+        fld('deh', 'deh', 'Height to lose', 'ft', 500) + fld('deg', 'deg', 'Groundspeed in descent', 'kt', 5) +
         '<button class="link-btn" type="button" id="use-gs"></button>' +
+        wrapf('der', fld('der', 'der', 'Rate of descent', 'ft/min', 50)) + wrapf('ded', fld('ded', 'ded', 'Distance to run', 'NM', 1)) + wrapf('dea', fld('dea', 'dea', 'Descent angle', '°', 0.5)) +
         '<dl class="out" id="de-out"></dl><div class="work" id="de-work"></div>' +
-        '<p class="note">Take climb and descent rates from your aircraft handbook for the weight and temperature on the day.</p></div>';
+        '<p class="note">Choose what you already know and the other two are worked out. Check any rate against what your aircraft can do on the day.</p></div>';
 
     $('view-runway-wind').innerHTML =
       '<div class="tool-main">' +
@@ -487,25 +542,112 @@ dl { margin: 0; }
     $('te-svg').innerHTML = h;
   }
 
-  function drawClimbDescent() {
-    var s = state, FPNM = 6076.12;
-    var ct = s.clh / s.clr, cd = s.clg * ct / 60, grad = s.clr / (s.clg * FPNM / 60) * 100;
-    $('cl-out').innerHTML = o('Top of climb in', n1(cd) + '<small>NM</small>', 1) + o('Time', mmss(ct / 60), 1) +
-      o('Gradient', n1(grad) + '<small>%</small>') + o('Height per mile', th(s.clr * 60 / s.clg) + '<small>ft/NM</small>');
-    $('cl-work').innerHTML = work([
-      '<b>' + th(s.clh) + ' ft ÷ ' + th(s.clr) + ' ft/min = ' + n1(ct) + ' min</b>',
-      '<b>' + n1(ct) + ' min</b> at <b>' + s.clg + ' kt</b> covers <b>' + n1(cd) + ' NM</b>',
-      'Rule of thumb for gradient: rate ÷ groundspeed. <b>' + th(s.clr) + ' ÷ ' + s.clg + ' ≈ ' + n1(s.clr / s.clg) + '%</b>']);
+  var FPNM = 6076.12;
+  // Height H (ft) and groundspeed GS (kt) plus one known: mode 0 rate R (ft/min), 1 distance D (NM), 2 slope A (degrees, or % when pct)
+  function vert(H, GS, mode, R, D, A, pct) {
+    var slope = mode === 0 ? R * 60 / GS : mode === 1 ? H / D : (pct ? A / 100 : Math.tan(A * RAD)) * FPNM; // ft per NM
+    D = H / slope;
+    return { R: slope * GS / 60, D: D, t: D / GS * 60, slope: slope, ang: Math.atan(slope / FPNM) / RAD, pct: slope / FPNM * 100 };
+  }
+  window.windstarVert = vert;
+  function r10(x) { return th(Math.round(x / 10) * 10); }
 
-    var dt = s.deh / s.der, dd = s.deg * dt / 60, ang = Math.atan(s.der / (s.deg * FPNM / 60)) / RAD;
-    $('de-out').innerHTML = o('Start down at', n1(dd) + '<small>NM to run</small>', 1) + o('Time', mmss(dt / 60), 1) +
-      o('Descent angle', n1(ang) + '<small>°</small>') + o('Rate for 3°', th(s.deg * 5) + '<small>ft/min</small>');
-    $('de-work').innerHTML = work([
-      '<b>' + th(s.deh) + ' ft ÷ ' + th(s.der) + ' ft/min = ' + n1(dt) + ' min</b>',
-      '<b>' + n1(dt) + ' min</b> at <b>' + s.deg + ' kt</b> covers <b>' + n1(dd) + ' NM</b>',
-      'Rule of thumb for a 3° descent: 3 NM for every 1,000 ft, so <b>' + n1(s.deh / 1000 * 3) + ' NM</b>, at groundspeed × 5 = <b>' + th(s.deg * 5) + ' ft/min</b>']);
-    var v = solve(s.trk, s.wd, s.ws, s.tas), b = $('use-gs');
-    b.hidden = !v; if (v) { b.textContent = 'Use ' + Math.round(v.gs) + ' kt from wind star track ' + d3(s.trk); b.dataset.gs = Math.round(v.gs); }
+  function drawClimbDescent() {
+    var s = state, m, v, cells, order, w;
+    // climb
+    m = s.clm; v = vert(s.clh, s.clg, m, s.clr, s.cld, s.cla, true);
+    $('w-clr').hidden = m !== 0; $('w-cld').hidden = m !== 1; $('w-cla').hidden = m !== 2;
+    cells = [function (b) { return o(m === 0 ? 'Rate of climb' : 'Rate needed', r10(v.R) + '<small>ft/min</small>', b); },
+             function (b) { return o(m === 1 ? 'Distance' : 'Top of climb in', n1(v.D) + '<small>NM</small>', b); },
+             function (b) { return o(m === 2 ? 'Gradient' : 'Gradient', n1(v.pct) + '<small>%</small>', b); }];
+    order = [0, 1, 2].filter(function (i) { return i !== m; });
+    $('cl-out').innerHTML = cells[order[0]](1) + cells[order[1]](1) + o('Time', mmss(v.t / 60)) + o('Height per mile', th(v.slope) + '<small>ft/NM</small>');
+    w = m === 0 ? ['<b>' + th(s.clh) + ' ft ÷ ' + th(s.clr) + ' ft/min = ' + n1(v.t) + ' min</b>',
+                   '<b>' + n1(v.t) + ' min</b> at <b>' + s.clg + ' kt</b> covers <b>' + n1(v.D) + ' NM</b>',
+                   'Rule of thumb for gradient: rate ÷ groundspeed. <b>' + th(s.clr) + ' ÷ ' + s.clg + ' ≈ ' + n1(s.clr / s.clg) + '%</b>']
+      : m === 1 ? ['<b>' + n1(s.cld) + ' NM</b> at <b>' + s.clg + ' kt</b> takes <b>' + n1(v.t) + ' min</b>',
+                   '<b>' + th(s.clh) + ' ft ÷ ' + n1(v.t) + ' min = ' + r10(v.R) + ' ft/min</b> needed',
+                   'That is <b>' + th(v.slope) + ' ft</b> for every NM, a <b>' + n1(v.pct) + '%</b> gradient.']
+      : ['A <b>' + n1(s.cla) + '%</b> gradient gains <b>' + th(v.slope) + ' ft</b> for every NM (' + n1(s.cla) + '% of 6,076 ft).',
+         '<b>' + th(s.clh) + ' ft ÷ ' + th(v.slope) + ' ft/NM = ' + n1(v.D) + ' NM</b>',
+         'Rule of thumb for rate: gradient × groundspeed. <b>' + n1(s.cla) + ' × ' + s.clg + ' ≈ ' + r10(s.cla * s.clg) + ' ft/min</b>'];
+    $('cl-work').innerHTML = work(w);
+
+    // descent
+    m = s.dem; v = vert(s.deh, s.deg, m, s.der, s.ded, s.dea, false);
+    $('w-der').hidden = m !== 0; $('w-ded').hidden = m !== 1; $('w-dea').hidden = m !== 2;
+    cells = [function (b) { return o(m === 0 ? 'Rate of descent' : 'Rate needed', r10(v.R) + '<small>ft/min</small>', b); },
+             function (b) { return o('Start down at', n1(v.D) + '<small>NM to run</small>', b); },
+             function (b) { return o('Descent angle', n1(v.ang) + '<small>°</small>', b); }];
+    order = [0, 1, 2].filter(function (i) { return i !== m; });
+    $('de-out').innerHTML = cells[order[0]](1) + cells[order[1]](1) + o('Time', mmss(v.t / 60)) + o('Height per mile', th(v.slope) + '<small>ft/NM</small>');
+    w = m === 0 ? ['<b>' + th(s.deh) + ' ft ÷ ' + th(s.der) + ' ft/min = ' + n1(v.t) + ' min</b>',
+                   '<b>' + n1(v.t) + ' min</b> at <b>' + s.deg + ' kt</b> covers <b>' + n1(v.D) + ' NM</b>',
+                   'Rule of thumb for a 3° descent: 3 NM for every 1,000 ft, so <b>' + n1(s.deh / 1000 * 3) + ' NM</b>, at groundspeed × 5 = <b>' + th(s.deg * 5) + ' ft/min</b>']
+      : m === 1 ? ['<b>' + n1(s.ded) + ' NM</b> at <b>' + s.deg + ' kt</b> takes <b>' + n1(v.t) + ' min</b>',
+                   '<b>' + th(s.deh) + ' ft ÷ ' + n1(v.t) + ' min = ' + r10(v.R) + ' ft/min</b> to stay on the path',
+                   'Rule of thumb for the angle: hundreds of feet ÷ distance. <b>' + n1(s.deh / 100) + ' ÷ ' + n1(s.ded) + ' ≈ ' + n1(s.deh / 100 / s.ded) + '°</b>']
+      : ['Rule of thumb: a <b>' + n1(s.dea) + '°</b> path loses about ' + n1(s.dea) + ' × 100 = <b>' + th(s.dea * 100) + ' ft</b> for every NM. The exact figure is <b>' + th(v.slope) + ' ft</b>.',
+         '<b>' + th(s.deh) + ' ft ÷ ' + th(v.slope) + ' ft/NM = ' + n1(v.D) + ' NM</b>',
+         '<b>' + s.deg + ' kt × ' + th(v.slope) + ' ft/NM ÷ 60 = ' + r10(v.R) + ' ft/min</b>'];
+    $('de-work').innerHTML = work(w);
+    var g = solve(s.trk, s.wd, s.ws, s.tas), b = $('use-gs');
+    b.hidden = !g; if (g) { b.textContent = 'Use ' + Math.round(g.gs) + ' kt from wind star track ' + d3(s.trk); b.dataset.gs = Math.round(g.gs); }
+  }
+
+  function hhmm(min) { min = ((Math.round(min) % 1440) + 1440) % 1440; return ('0' + Math.floor(min / 60)).slice(-2) + ':' + ('0' + min % 60).slice(-2); }
+  function clockNow() { var d = new Date(); return state.dvz ? d.getHours() * 60 + d.getMinutes() : d.getUTCHours() * 60 + d.getUTCMinutes(); }
+
+  function drawDiversion() {
+    var s = state, v = solve(s.trk, s.wd, s.ws, s.tas), live = s.dvt < 0, now = live ? clockNow() : s.dvt, ti = $('dv-time');
+    if (document.activeElement !== ti) ti.value = hhmm(now);
+    $('dv-now').hidden = live;
+    if (!v) {
+      $('dv-pills').innerHTML = '<div class="pill warn">The wind is too strong to hold track ' + d3(s.trk) + ' at ' + s.tas + ' kt. Pick another alternate or a higher airspeed.</div>';
+      $('dv-out').innerHTML = ''; $('dv-work').innerHTML = ''; $('dv-work').hidden = true; return;
+    }
+    var t = s.dist / v.gs * 60, fuel = s.fb * t / 60, left = s.fob - fuel, W = Math.round(Math.abs(v.wca)), pills = '';
+    if (s.fb > 0 && left < 0) pills = '<div class="pill warn">Not enough fuel on board to reach the alternate.</div>';
+    $('dv-pills').innerHTML = pills;
+    $('dv-out').innerHTML = o('Steer', d3(v.hdg) + '<small>°</small>', 1) + o('Arrive at', hhmm(now + t) + '<small>' + (live ? (s.dvz ? 'local' : 'UTC') : '') + '</small>', 1) +
+      o('Groundspeed', Math.round(v.gs) + '<small>kt</small>') + o('Time', mmss(t / 60)) +
+      o('Fuel needed', n1(fuel)) + o('Fuel left on arrival', s.fb > 0 ? n1(Math.max(0, left)) + '<small>' + (left > 0 ? Math.floor(left / s.fb * 60) + ' min flying' : '') + '</small>' : n1(s.fob));
+    var md = s.ws / s.tas * 60, a = Math.abs(((s.wd - s.trk) % 360 + 540) % 360 - 180), acute = a > 90 ? 180 - a : a, n = Math.min(6, Math.round(acute / 10 - 0.01));
+    var frac = ['none', 'one sixth', 'one third', 'half', 'two thirds', 'five sixths', 'all'][n];
+    $('dv-work').hidden = false;
+    $('dv-work').innerHTML = work([
+      'Maximum drift: wind speed ÷ airspeed × 60. <b>' + s.ws + ' ÷ ' + s.tas + ' × 60 = ' + Math.round(md) + '°</b>',
+      'The wind is <b>' + Math.round(acute) + '°</b> off your track, so by the clock rule use <b>' + frac + '</b> of it: about <b>' + Math.round(md * n / 6) + '°</b>. Exact correction: <b>' + W + '°' + (W ? (v.wca > 0 ? ' right' : ' left') : '') + '</b>, steer <b>' + d3(v.hdg) + '°</b>.',
+      'Time: distance ÷ groundspeed × 60. <b>' + n1(s.dist) + ' ÷ ' + Math.round(v.gs) + ' × 60 = ' + Math.round(t) + ' min</b>',
+      'Fuel: <b>' + n1(s.fb) + ' per hour × ' + Math.round(t) + ' min ÷ 60 = ' + n1(fuel) + '</b>']);
+  }
+
+  function drawConversions() {
+    var s = state;
+    var pa = s.alt + 145366.45 * (1 - Math.pow(s.qnh / 1013.25, 0.190284)), isa = 15 - 1.9812 * pa / 1000, dev = s.oat - isa, da = pa + 118.8 * dev;
+    var sig = Math.pow(Math.max(0.05, 1 - 6.8756e-6 * da), 4.2559), tas = s.ias / Math.sqrt(sig);
+    var paR = s.alt + (1013 - s.qnh) * 30, isaR = 15 - 2 * paR / 1000, daR = paR + 120 * (s.oat - isaR);
+    $('al-out').innerHTML = o('True airspeed', Math.round(tas) + '<small>kt</small>', 1) + o('Density altitude', r10(da) + '<small>ft</small>', 1) +
+      o('Pressure altitude', r10(pa) + '<small>ft</small>') + o('Against ISA', (dev >= 0 ? '+' : '−') + n1(Math.abs(dev)) + '<small>°C</small>');
+    $('use-tas').textContent = 'Use ' + Math.round(tas) + ' kt as airspeed in the wind star'; $('use-tas').dataset.tas = Math.round(tas);
+    $('al-work').innerHTML = work([
+      'Pressure altitude: 30 ft for every hPa below 1013. <b>' + th(s.alt) + ' + (1013 − ' + s.qnh + ') × 30 = ' + th(paR) + ' ft</b>',
+      'Standard temperature there: 15° less 2° per 1,000 ft = <b>' + n1(isaR) + '°C</b>. Today is <b>' + n1(Math.abs(s.oat - isaR)) + '° ' + (s.oat >= isaR ? 'warmer' : 'colder') + '</b>.',
+      'Density altitude: 120 ft for every degree from standard. <b>' + th(paR) + ' ' + (s.oat >= isaR ? '+' : '−') + ' ' + n1(Math.abs(s.oat - isaR)) + ' × 120 = ' + th(daR) + ' ft</b>',
+      'True airspeed: add about 2% for every 1,000 ft of density altitude. <b>' + s.ias + ' kt + ' + n1(Math.max(0, daR) / 1000 * 2) + '% ≈ ' + Math.round(s.ias * (1 + Math.max(0, daR) / 1000 * 0.02)) + ' kt</b>',
+      'This treats indicated airspeed as calibrated airspeed. The headline figures use the full formulas.']);
+
+    CONV.forEach(function (c) {
+      var ui = c.units[s[c.k + 'u']] ? s[c.k + 'u'] : 0, val = s[c.k], parts = [], base;
+      var fmt = function (x) { var a = Math.abs(x); return (a >= 100 ? Math.round(x) : a >= 10 ? Math.round(x * 10) / 10 : Math.round(x * 100) / 100).toLocaleString('en-GB'); };
+      if (c.k === 'cvt') parts.push(ui === 0 ? '<b>' + fmt(val * 9 / 5 + 32) + '</b> °F' : '<b>' + fmt((val - 32) * 5 / 9) + '</b> °C');
+      else {
+        base = val * c.units[ui][1];
+        c.units.forEach(function (u, i) { if (i !== ui) parts.push('<b>' + fmt(base / u[1]) + '</b> ' + u[0]); });
+        if (c.k === 'cvf') parts.push('weighs <b>' + fmt(base * 0.72) + '</b> kg (<b>' + fmt(base * 0.72 * 2.20462) + '</b> lb)');
+      }
+      $(c.k + '-out').innerHTML = '= ' + parts.join(' · ');
+    });
   }
 
   function drawRunway() {
@@ -518,7 +660,7 @@ dl { margin: 0; }
     $('rw-out').innerHTML = o(tail ? 'Tailwind' : 'Headwind', H + '<small>kt</small>', 1) +
       o('Crosswind', X + '<small>kt' + (X ? ' from ' + (cross > 0 ? 'right' : 'left') : '') + '</small>', 1) +
       o('Runway ' + r2(s.rwy) + ' heading', d3(hd) + '<small>°</small>') + o('Other end, runway ' + r2(other), H + '<small>kt ' + (tail ? 'headwind' : 'tailwind') + '</small>');
-    var a = Math.abs(((s.wd - hd) % 360 + 540) % 360 - 180), acute = a > 90 ? 180 - a : a, n = Math.min(6, Math.round(acute / 10));
+    var a = Math.abs(((s.wd - hd) % 360 + 540) % 360 - 180), acute = a > 90 ? 180 - a : a, n = Math.min(6, Math.round(acute / 10 - 0.01));
     var frac = ['none', 'one sixth', 'one third', 'half', 'two thirds', 'five sixths', 'all'][n];
     $('rw-work').innerHTML = work([
       'Wind from <b>' + d3(s.wd) + '°</b> is <b>' + Math.round(acute) + '°</b> off the line of runway ' + r2(s.rwy) + '/' + r2(other) + '.',
@@ -531,7 +673,7 @@ dl { margin: 0; }
     $('rw-svg').innerHTML = h;
   }
 
-  function drawTools() { drawTrackError(); drawClimbDescent(); drawRunway(); }
+  function drawTools() { drawTrackError(); drawClimbDescent(); drawRunway(); drawDiversion(); drawConversions(); }
 
   function route() {
     var v = location.hash.slice(1); if (VIEWS.indexOf(v) < 0) v = 'wind-star';
@@ -550,6 +692,7 @@ dl { margin: 0; }
     });
     document.querySelectorAll('input[data-k]').forEach(function (el) { if (el !== skip) el.value = shown(el.dataset.k); });
     document.querySelectorAll('.seg button[data-key]').forEach(function (b) { b.setAttribute('aria-pressed', state[b.dataset.key] === +b.dataset.val); });
+    document.querySelectorAll('select[data-key]').forEach(function (el) { el.value = state[el.dataset.key]; });
     $('sel1').setAttribute('aria-pressed', !!state.sel);
     $('sel0').setAttribute('aria-pressed', !state.sel);
     $('trackcard').hidden = !state.sel; $('hint-sel').hidden = !state.sel;
@@ -569,7 +712,7 @@ dl { margin: 0; }
     if (sp) {
       if (sp.wrap) val = wrap(val);
       else if (sp.rwy) val = ((Math.round(val) - 1) % 36 + 36) % 36 + 1;
-      else { var m = sp.dec ? 10 : 1; val = Math.round(Math.min(sp.max, Math.max(sp.min, val)) * m) / m; }
+      else { var m = Math.pow(10, sp.dec || 0); val = Math.round(Math.min(sp.max, Math.max(sp.min, val)) * m) / m; }
       state[k] = val; render(skip); return;
     }
     if (k === 'wd' || k === 'trk') val = wrap(val);
@@ -593,6 +736,15 @@ dl { margin: 0; }
       el.addEventListener('focus', function () { el.select(); });
     });
     $('use-gs').addEventListener('click', function () { set('deg', +$('use-gs').dataset.gs); });
+    document.querySelectorAll('select[data-key]').forEach(function (el) {
+      el.addEventListener('change', function () { state[el.dataset.key] = +el.value; render(); });
+    });
+    $('use-tas').addEventListener('click', function () { set('tas', +$('use-tas').dataset.tas); });
+    $('dv-time').addEventListener('input', function () {
+      var m = /^(\d\d):(\d\d)/.exec($('dv-time').value); if (m) { state.dvt = +m[1] * 60 + +m[2]; render(); }
+    });
+    $('dv-now').addEventListener('click', function () { state.dvt = -1; render(); });
+    setInterval(function () { if (state.dvt < 0 && !$('view-diversion').hidden) drawDiversion(); }, 20000);
     window.addEventListener('hashchange', route);
     document.querySelectorAll('button.step').forEach(function (btn) {
       btn.addEventListener('click', function () { set(btn.dataset.f, state[btn.dataset.f] + parseFloat(btn.dataset.d)); });
@@ -632,7 +784,9 @@ dl { margin: 0; }
     if (!src) { try { src = JSON.parse(localStorage.getItem(KEY)); } catch (e) {} }
     if (src) Object.keys(state).forEach(function (k) { if (typeof src[k] === 'number' && isFinite(src[k])) state[k] = src[k]; });
     if (state.step !== 30) state.step = 45;
-    state.sel = state.sel ? 1 : 0; state.side = state.side > 0 ? 1 : -1;
+    state.sel = state.sel ? 1 : 0; state.side = state.side > 0 ? 1 : -1; state.dvz = state.dvz ? 1 : 0;
+    ['clm', 'dem'].forEach(function (k) { if ([0, 1, 2].indexOf(state[k]) < 0) state[k] = 0; });
+    if (!(state.dvt >= 0 && state.dvt < 1440)) state.dvt = -1;
     Object.keys(SPEC).forEach(function (k) { var sp = SPEC[k]; if (sp.min !== undefined) state[k] = Math.min(sp.max, Math.max(sp.min, state[k])); });
     buildTools(); wire(); render(); route();
     var lastW = 0; window.addEventListener('resize', function () { var n = $('star').getBoundingClientRect().width; if (n !== lastW) { lastW = n; drawStar(); } });
