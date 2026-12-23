@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wind star</title>
+<meta name="claude:search" content="A wind star calculator for pilots. Enter wind direction, wind speed and true airspeed, and it draws a star of tracks around the compass with the heading to steer and the groundspeed on each one. Tap or drag a track to get heading, drift correction, headwind, crosswind and leg time for a diversion. Also known as a wind component or drift calculator.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Wind star">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#eef1ec" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0c121c" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" href="icon-180.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=B612:wght@400;700&family=B612+Mono:wght@400;700&display=swap">
+<style>
+/* Layout idea: a chart-table instrument. The star fills the larger side of the
+   screen; a narrow panel of three inputs and one worked track sits beside it
+   (landscape) or beneath it (portrait). Magenta = track, blue = wind, as on a chart. */
+:root {
+  --paper: #eef1ec;
+  --panel: #f9faf7;
+  --ink: #16233a;
+  --muted: #5a6678;
+  --line: #c3cbcd;
+  --track: #b3127a;
+  --wind: #1b62c4;
+  --warn: #b3261e;
+  --font-display: "B612", "Avenir Next", "Segoe UI", system-ui, sans-serif;
+  --font-num: "B612 Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #0c121c; --panel: #141c29; --ink: #e4e9f0; --muted: #8e9aac;
+    --line: #2b3648; --track: #ff74c4; --wind: #74b4ff; --warn: #ff8a80;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --paper: #0c121c; --panel: #141c29; --ink: #e4e9f0; --muted: #8e9aac;
+  --line: #2b3648; --track: #ff74c4; --wind: #74b4ff; --warn: #ff8a80;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--paper); color: var(--ink);
+  font-family: var(--font-display); font-size: 16px; line-height: 1.35;
+  -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent;
+}
+.app {
+  min-height: 100%; display: grid; gap: 16px; padding: 16px;
+  grid-template-columns: minmax(0, 1fr);
+  padding-left: max(16px, env(safe-area-inset-left));
+  padding-right: max(16px, env(safe-area-inset-right));
+}
+.star-wrap { min-width: 0; display: flex; flex-direction: column; gap: 6px; align-items: center; }
+#star { width: 100%; max-width: 760px; aspect-ratio: 1; display: block; user-select: none; -webkit-user-select: none; cursor: crosshair; }
+.side { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+@media (min-width: 900px) and (orientation: landscape) {
+  .app { grid-template-columns: minmax(0, 1fr) 360px; height: 100%; align-items: stretch; }
+  .star-wrap { min-height: 0; justify-content: center; }
+  #star { flex: 1 1 auto; min-height: 0; width: auto; max-width: 100%; max-height: 100%; }
+  .side { overflow-y: auto; }
+}
+
+h1 { font-size: 15px; letter-spacing: .12em; text-transform: uppercase; margin: 0; font-weight: 700; }
+.head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.head .sum { font-family: var(--font-num); color: var(--wind); font-weight: 700; font-size: 15px; }
+
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 9px; }
+.card.track { border-color: var(--track); }
+.card h2 { font-size: 12px; letter-spacing: .12em; text-transform: uppercase; margin: 0; color: var(--muted); font-weight: 700; }
+.card.track h2 { color: var(--track); }
+
+.field { display: grid; grid-template-columns: 1fr auto; gap: 6px 10px; align-items: center; }
+.field label { font-size: 14px; color: var(--muted); }
+.field .unit { font-size: 12px; }
+.entry { display: flex; align-items: center; gap: 6px; }
+.entry input[type=number] {
+  width: 84px; height: 40px; text-align: center; font: 700 22px var(--font-num);
+  color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 8px;
+  -moz-appearance: textfield; appearance: textfield;
+}
+.entry input::-webkit-outer-spin-button, .entry input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+button.step {
+  width: 44px; height: 40px; border-radius: 8px; border: 1px solid var(--line); background: var(--paper);
+  color: var(--ink); font: 700 22px var(--font-num); cursor: pointer; touch-action: manipulation;
+}
+button.step:active { background: var(--line); }
+.field input[type=range] { grid-column: 1 / -1; width: 100%; height: 24px; margin: 0; accent-color: var(--ink); }
+.track .field input[type=range] { accent-color: var(--track); }
+:focus-visible { outline: 3px solid var(--wind); outline-offset: 2px; }
+
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg button { border: 0; background: var(--paper); color: var(--muted); font: 700 14px var(--font-num); padding: 0 14px; height: 34px; cursor: pointer; }
+.seg button[aria-pressed=true] { background: var(--ink); color: var(--paper); }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.row > span { font-size: 14px; color: var(--muted); }
+
+.out { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; }
+.out div { border-top: 2px solid var(--line); padding-top: 4px; min-width: 0; }
+.out .big { border-top-color: var(--track); }
+.out dt { font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.out dd { margin: 0; font: 700 20px var(--font-num); font-variant-numeric: tabular-nums; }
+.out .big dd { font-size: 30px; line-height: 1.1; }
+.out dd small { font: 400 12px var(--font-display); color: var(--muted); margin-left: 4px; }
+dl { margin: 0; }
+.msg { color: var(--warn); font-size: 14px; margin: 0; }
+.msg:empty { display: none; }
+.note { font-size: 12px; color: var(--muted); margin: 0; }
+.hint { font-size: 12px; color: var(--muted); margin: 0; text-align: center; }
+
+.print-btn { height: 44px; border-radius: 8px; border: 1px solid var(--ink); background: var(--ink); color: var(--paper); font: 700 15px var(--font-display); cursor: pointer; }
+.print-btn[hidden] { display: none; }
+.print-head { display: none; }
+@media print {
+  @page { margin: 12mm; }
+  :root, :root[data-theme="dark"], :root:not([data-theme="light"]) {
+    --paper: #fff; --panel: #fff; --ink: #000; --muted: #333; --line: #999; --track: #000; --wind: #1b62c4; color-scheme: light;
+  }
+  html, body { height: auto; }
+  .app { display: block; padding: 0; min-height: 0; height: auto; }
+  .side, .hint { display: none !important; }
+  .star-wrap { display: block; }
+  .print-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; max-width: 170mm; margin: 0 auto 2mm; font: 700 16pt var(--font-num); border-bottom: 1.5pt solid #000; padding-bottom: 2mm; }
+  .print-head small { font: 400 9pt var(--font-display); }
+  #star { width: 170mm; max-width: 100%; height: auto; max-height: none; margin: 0 auto; }
+  #star .sel-key, #star .sel, #star .hdgline, #star .handle, #star .grab { display: none; }
+  #star .gs { fill-opacity: .08; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
+
+/* star */
+#star text { font-family: var(--font-num); font-variant-numeric: tabular-nums; fill: var(--ink); text-anchor: middle; }
+#star .t-trk { font-size: 12px; fill: var(--muted); letter-spacing: .06em; }
+#star .t-hdg { font-size: 27px; font-weight: 700; }
+#star .t-gs { font-size: 14px; }
+#star .t-gs { white-space: pre; }
+#star .t-gs tspan { fill: var(--muted); }
+#star .t-gs .ca { fill: var(--track); font-weight: 700; }
+#star .t-na { font-size: 14px; fill: var(--warn); }
+#star .ring { fill: none; stroke: var(--ink); stroke-width: 1.5; }
+#star .tick { stroke: var(--ink); stroke-width: 1; }
+#star .spoke { stroke: var(--ink); stroke-width: 1.5; }
+#star .tas { fill: none; stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 5; }
+#star .gs { fill: var(--wind); fill-opacity: .1; stroke: var(--wind); stroke-width: 1.5; stroke-opacity: .7; }
+#star .hub { fill: var(--panel); stroke: var(--ink); stroke-width: 1.5; }
+#star .wind { stroke: var(--wind); stroke-width: 5; stroke-linecap: round; }
+#star .windhead { fill: var(--wind); }
+#star .sel { stroke: var(--track); stroke-width: 4; stroke-linecap: round; }
+#star .hdgline { stroke: var(--track); stroke-width: 2; stroke-dasharray: 6 6; }
+#star .handle { fill: var(--track); stroke: var(--panel); stroke-width: 3; cursor: grab; touch-action: none; }
+#star .grab { fill: transparent; touch-action: none; cursor: grab; }
+#star .north { fill: var(--ink); }
+#star .key { font-size: 11px; fill: var(--muted); font-family: var(--font-display); }
+</style>
+</head>
+<body>
+<main class="app">
+  <section class="star-wrap" aria-label="Wind star">
+    <div class="print-head"><span id="p-sum"></span><small id="p-note"></small></div>
+    <svg id="star" viewBox="0 0 720 720" role="img" aria-label="Wind star diagram"></svg>
+    <p class="hint">Each point shows the track, the heading to steer, the correction (+ right, − left) and the groundspeed. Tap the star or drag the magenta dot to pick a track.</p>
+  </section>
+
+  <aside class="side">
+    <div class="head"><h1>Wind star</h1><span class="sum" id="sum"></span></div>
+
+    <section class="card" aria-label="Wind and airspeed">
+      <h2>Wind and airspeed</h2>
+      <div class="field">
+        <label for="wd">Wind from <span class="unit">(°)</span></label>
+        <div class="entry"><button class="step" type="button" data-f="wd" data-d="-10" aria-label="Wind direction minus 10">−</button><input id="wd" type="number" inputmode="numeric" min="0" max="360"><button class="step" type="button" data-f="wd" data-d="10" aria-label="Wind direction plus 10">+</button></div>
+        <input id="wd-r" type="range" min="0" max="355" step="5" aria-label="Wind direction slider">
+      </div>
+      <div class="field">
+        <label for="ws">Wind speed <span class="unit">(kt)</span></label>
+        <div class="entry"><button class="step" type="button" data-f="ws" data-d="-1" aria-label="Wind speed minus 1">−</button><input id="ws" type="number" inputmode="numeric" min="0" max="150"><button class="step" type="button" data-f="ws" data-d="1" aria-label="Wind speed plus 1">+</button></div>
+        <input id="ws-r" type="range" min="0" max="80" step="1" aria-label="Wind speed slider">
+      </div>
+      <div class="field">
+        <label for="tas">True airspeed <span class="unit">(kt)</span></label>
+        <div class="entry"><button class="step" type="button" data-f="tas" data-d="-5" aria-label="Airspeed minus 5">−</button><input id="tas" type="number" inputmode="numeric" min="20" max="600"><button class="step" type="button" data-f="tas" data-d="5" aria-label="Airspeed plus 5">+</button></div>
+        <input id="tas-r" type="range" min="40" max="250" step="5" aria-label="Airspeed slider">
+      </div>
+      <div class="row"><span>Star points every</span>
+        <div class="seg" role="group" aria-label="Spacing of star points">
+          <button type="button" data-step="45" id="step45">45°</button><button type="button" data-step="30" id="step30">30°</button>
+        </div>
+      </div>
+      <p class="note">Use the same north (true or magnetic) for the wind and your tracks.</p>
+    </section>
+
+    <button class="print-btn" id="print" type="button" hidden>Print the wind star</button>
+
+    <section class="card track" aria-label="Selected track">
+      <h2>Selected track</h2>
+      <div class="field">
+        <label for="trk">Track <span class="unit">(°)</span></label>
+        <div class="entry"><button class="step" type="button" data-f="trk" data-d="-1" aria-label="Track minus 1">−</button><input id="trk" type="number" inputmode="numeric" min="0" max="360"><button class="step" type="button" data-f="trk" data-d="1" aria-label="Track plus 1">+</button></div>
+        <input id="trk-r" type="range" min="0" max="359" step="1" aria-label="Track slider">
+      </div>
+      <div class="field">
+        <label for="dist">Distance <span class="unit">(NM)</span></label>
+        <div class="entry"><button class="step" type="button" data-f="dist" data-d="-1" aria-label="Distance minus 1">−</button><input id="dist" type="number" inputmode="decimal" min="0" max="999"><button class="step" type="button" data-f="dist" data-d="1" aria-label="Distance plus 1">+</button></div>
+      </div>
+      <p class="msg" id="msg" role="status"></p>
+      <dl class="out">
+        <div class="big"><dt>Steer</dt><dd id="o-hdg"></dd></div>
+        <div class="big"><dt>Groundspeed</dt><dd id="o-gs"></dd></div>
+        <div><dt>Correction</dt><dd id="o-wca"></dd></div>
+        <div><dt>Time</dt><dd id="o-time"></dd></div>
+        <div><dt id="o-headl">Headwind</dt><dd id="o-head"></dd></div>
+        <div><dt>Crosswind</dt><dd id="o-cross"></dd></div>
+      </dl>
+    </section>
+  </aside>
+</main>
+
+<script>
+(function () {
+  'use strict';
+  var RAD = Math.PI / 180, KEY = 'windstar.v1';
+  var LIMITS = { wd: [0, 359], ws: [0, 150], tas: [20, 600], trk: [0, 359], dist: [0, 999] };
+  var state = { wd: 270, ws: 20, tas: 100, trk: 45, dist: 25, step: 45 };
+  var $ = function (id) { return document.getElementById(id); };
+
+  // Wind triangle. Returns null when the track cannot be flown.
+  function solve(trk, wd, ws, tas) {
+    var th = (wd - trk) * RAD, cross = ws * Math.sin(th), head = ws * Math.cos(th);
+    if (Math.abs(cross) >= tas) return null;
+    var wca = Math.asin(cross / tas), gs = tas * Math.cos(wca) - head;
+    if (gs <= 0) return null;
+    return { wca: wca / RAD, hdg: ((trk + wca / RAD) % 360 + 360) % 360, gs: gs, head: head, cross: cross };
+  }
+  window.windstarSolve = solve;
+
+  function d3(n) { n = Math.round(n) % 360; if (n <= 0) n += 360; return ('00' + n).slice(-3); }
+  function signed(n) { n = Math.round(n); return n > 0 ? '+' + n : n < 0 ? '\u2212' + (-n) : '0'; }
+  function wrap(n) { return ((Math.round(n) % 360) + 360) % 360; }
+  function pt(b, r) { return [360 + r * Math.sin(b * RAD), 360 - r * Math.cos(b * RAD)]; }
+  function f(n) { return n.toFixed(1); }
+  function line(cls, b, r1, r2) { var a = pt(b, r1), c = pt(b, r2); return '<line class="' + cls + '" x1="' + f(a[0]) + '" y1="' + f(a[1]) + '" x2="' + f(c[0]) + '" y2="' + f(c[1]) + '"/>'; }
+
+  function drawStar() {
+    var s = state, R = 222, h = '', b, p, i;
+    // groundspeed curve against the TAS circle, both to the same scale
+    var scale = R / (s.tas + s.ws), path = '';
+    for (b = 0; b < 360; b += 3) {
+      var r = solve(b, s.wd, s.ws, s.tas); p = pt(b, r ? r.gs * scale : 0);
+      path += (b ? 'L' : 'M') + f(p[0]) + ' ' + f(p[1]);
+    }
+    h += '<path class="gs" d="' + path + 'Z"/>';
+    h += '<circle class="tas" cx="360" cy="360" r="' + f(s.tas * scale) + '"/>';
+    h += '<circle class="ring" cx="360" cy="360" r="' + R + '"/>';
+    for (b = 0; b < 360; b += 10) h += line('tick', b, R - (b % 30 ? 7 : 13), R);
+    h += '<path class="north" d="M360 ' + (360 - R - 2) + 'l-7 -13h14z"/>';
+
+    for (b = 0; b < 360; b += s.step) {
+      var v = solve(b, s.wd, s.ws, s.tas); p = pt(b, 284);
+      h += line('spoke', b, 62, R);
+      h += '<text class="t-trk" x="' + f(p[0]) + '" y="' + f(p[1] - 22) + '">TRK ' + d3(b) + '</text>';
+      if (v) {
+        h += '<text class="t-hdg" x="' + f(p[0]) + '" y="' + f(p[1] + 6) + '">' + d3(v.hdg) + '</text>';
+        h += '<text class="t-gs" x="' + f(p[0]) + '" y="' + f(p[1] + 26) + '"><tspan class="ca">' + signed(v.wca) + '°</tspan>  ' + Math.round(v.gs) + '<tspan> kt</tspan></text>';
+      } else {
+        h += '<text class="t-na" x="' + f(p[0]) + '" y="' + f(p[1] + 6) + '">no go</text>';
+      }
+    }
+
+    // selected track, and the heading that holds it
+    var sel = solve(s.trk, s.wd, s.ws, s.tas);
+    if (sel && Math.abs(sel.wca) >= 0.5) h += line('hdgline', sel.hdg, 62, R - 16);
+    h += line('sel', s.trk, 62, R);
+    p = pt(s.trk, R);
+    h += '<circle class="handle" cx="' + f(p[0]) + '" cy="' + f(p[1]) + '" r="13"/>';
+    h += '<circle class="grab" cx="' + f(p[0]) + '" cy="' + f(p[1]) + '" r="34"/>';
+
+    // hub with wind arrow pointing the way the wind blows
+    h += '<circle class="hub" cx="360" cy="360" r="62"/>';
+    if (s.ws > 0) {
+      h += '<g transform="rotate(' + s.wd + ' 360 360)"><line class="wind" x1="360" y1="316" x2="360" y2="388"/><path class="windhead" d="M360 412l-15 -28h30z"/></g>';
+      p = pt(s.wd, R); // wind marker on the ring, at the bearing the wind comes from
+      h += '<g transform="rotate(' + s.wd + ' 360 360)"><path class="windhead" d="M360 ' + (360 - R + 20) + 'l-10 -20h20z"/></g>';
+    }
+    h += '<text class="key" x="360" y="708">Blue curve: groundspeed by track. Dashed circle: true airspeed.<tspan class="sel-key"> Dashed magenta: heading.</tspan></text>';
+    $('star').innerHTML = h;
+  }
+
+  function mmss(hours) {
+    var sec = Math.round(hours * 3600);
+    if (sec >= 3600) return Math.floor(sec / 3600) + ':' + ('0' + Math.floor(sec % 3600 / 60)).slice(-2) + '<small>h:mm</small>';
+    return Math.floor(sec / 60) + ':' + ('0' + sec % 60).slice(-2) + '<small>min:s</small>';
+  }
+
+  function drawOutput() {
+    var s = state, v = solve(s.trk, s.wd, s.ws, s.tas);
+    $('sum').textContent = 'W/V ' + d3(s.wd) + '/' + ('0' + s.ws).slice(-2) + '  TAS ' + s.tas;
+    $('p-sum').textContent = 'W/V ' + d3(s.wd) + '/' + ('0' + s.ws).slice(-2) + ' kt   TAS ' + s.tas + ' kt';
+    $('p-note').textContent = 'Heading · correction (+ right, − left) · groundspeed';
+    if (!v) {
+      $('msg').textContent = 'The wind is too strong to hold track ' + d3(s.trk) + ' at ' + s.tas + ' kt. Pick another track or a higher airspeed.';
+      ['o-hdg', 'o-gs', 'o-wca', 'o-time', 'o-head', 'o-cross'].forEach(function (id) { $(id).textContent = '–'; });
+      return;
+    }
+    $('msg').textContent = '';
+    var w = Math.round(Math.abs(v.wca)), hd = Math.round(Math.abs(v.head)), cr = Math.round(Math.abs(v.cross));
+    $('o-hdg').innerHTML = d3(v.hdg) + '<small>°</small>';
+    $('o-gs').innerHTML = Math.round(v.gs) + '<small>kt</small>';
+    $('o-wca').innerHTML = w ? w + '°<small>' + (v.wca > 0 ? 'right' : 'left') + '</small>' : '0°';
+    $('o-time').innerHTML = s.dist > 0 ? mmss(s.dist / v.gs) : '–';
+    $('o-headl').textContent = v.head < -0.5 ? 'Tailwind' : 'Headwind';
+    $('o-head').innerHTML = hd + '<small>kt</small>';
+    $('o-cross').innerHTML = cr ? cr + '<small>kt from ' + (v.cross > 0 ? 'right' : 'left') + '</small>' : '0<small>kt</small>';
+  }
+
+  function syncInputs(skip) {
+    ['wd', 'ws', 'tas', 'trk', 'dist'].forEach(function (k) {
+      var el = $(k), r = $(k + '-r');
+      var shown = (k === 'wd' || k === 'trk') ? d3(state[k]) : String(state[k]);
+      if (el !== skip) el.value = shown;
+      if (r && r !== skip) r.value = state[k];
+    });
+    $('step30').setAttribute('aria-pressed', state.step === 30);
+    $('step45').setAttribute('aria-pressed', state.step === 45);
+  }
+
+  function render(skip) {
+    syncInputs(skip); drawStar(); drawOutput();
+    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
+  }
+
+  function set(k, val, skip) {
+    if (!isFinite(val)) return;
+    if (k === 'wd' || k === 'trk') val = wrap(val);
+    else if (k === 'dist') val = Math.round(Math.min(LIMITS[k][1], Math.max(LIMITS[k][0], val)) * 10) / 10;
+    else val = Math.round(Math.min(LIMITS[k][1], Math.max(LIMITS[k][0], val)));
+    state[k] = val; render(skip);
+  }
+
+  function wire() {
+    ['wd', 'ws', 'tas', 'trk', 'dist'].forEach(function (k) {
+      var el = $(k), r = $(k + '-r');
+      el.addEventListener('input', function () { if (el.value !== '') set(k, parseFloat(el.value), el); });
+      el.addEventListener('change', function () { render(); });
+      el.addEventListener('focus', function () { el.select(); });
+      if (r) r.addEventListener('input', function () { set(k, parseFloat(r.value), r); });
+    });
+    document.querySelectorAll('button.step').forEach(function (btn) {
+      btn.addEventListener('click', function () { set(btn.dataset.f, state[btn.dataset.f] + parseFloat(btn.dataset.d)); });
+    });
+    document.querySelectorAll('.seg button').forEach(function (btn) {
+      btn.addEventListener('click', function () { state.step = +btn.dataset.step; render(); });
+    });
+
+    // printing is blocked inside an embedded preview, so the button only shows on a hosted page
+    var framed = false; try { framed = window.self !== window.top; } catch (e) { framed = true; }
+    if (!framed && window.print) { $('print').hidden = false; $('print').addEventListener('click', function () { window.print(); }); }
+
+    var svg = $('star'), dragging = false, moved = false;
+    function bearing(e) {
+      var box = svg.getBoundingClientRect();
+      var x = e.clientX - (box.left + box.width / 2), y = e.clientY - (box.top + box.height / 2);
+      if (Math.hypot(x, y) < box.width * 0.06) return null;
+      return wrap(Math.atan2(x, -y) / RAD);
+    }
+    svg.addEventListener('pointerdown', function (e) {
+      if (e.target.classList && (e.target.classList.contains('grab') || e.target.classList.contains('handle'))) {
+        dragging = true; moved = false; try { svg.setPointerCapture(e.pointerId); } catch (x) {} e.preventDefault();
+      }
+    });
+    svg.addEventListener('pointermove', function (e) {
+      if (!dragging) return; var b = bearing(e); if (b !== null) { moved = true; set('trk', b); }
+    });
+    function end() { if (dragging) { dragging = false; setTimeout(function () { moved = false; }, 0); } }
+    svg.addEventListener('pointerup', end); svg.addEventListener('pointercancel', end);
+    svg.addEventListener('click', function (e) { if (moved) return; var b = bearing(e); if (b !== null) set('trk', b); });
+    // stop the page scrolling while the dot is dragged (iOS)
+    svg.addEventListener('touchmove', function (e) { if (dragging) e.preventDefault(); }, { passive: false });
+  }
+
+  function start(saved) {
+    var src = saved && Object.keys(saved).length ? saved : null;
+    if (!src) { try { src = JSON.parse(localStorage.getItem(KEY)); } catch (e) {} }
+    if (src) Object.keys(state).forEach(function (k) { if (typeof src[k] === 'number' && isFinite(src[k])) state[k] = src[k]; });
+    if (state.step !== 30) state.step = 45;
+    wire(); render();
+  }
+
+  var hot = window.claude && window.claude.hot;
+  if (hot && hot.snapshot) hot.snapshot(function () { return state; });
+  if (hot && hot.ready) hot.ready(start); else start(hot && hot.data || {});
+
+  // offline use when hosted on your own site (ignored where service workers are not allowed)
+  if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+    try { navigator.serviceWorker.register('sw.js').catch(function () {}); } catch (e) {}
+  }
+})();
+</script>
+</body>
+</html>
