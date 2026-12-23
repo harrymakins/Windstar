@@ -117,7 +117,7 @@ dl { margin: 0; }
 .hint { font-size: 12px; color: var(--muted); margin: 0; text-align: center; }
 
 .print-btn { height: 44px; border-radius: 8px; border: 1px solid var(--ink); background: var(--ink); color: var(--paper); font: 700 15px var(--font-display); cursor: pointer; }
-.print-btn[hidden] { display: none; }
+.print-btn[hidden], .card[hidden], [hidden] { display: none !important; }
 .print-head { display: none; }
 @media print {
   @page { margin: 12mm; }
@@ -169,7 +169,7 @@ dl { margin: 0; }
   <section class="star-wrap" aria-label="Wind star">
     <div class="print-head"><span id="p-sum"></span><small id="p-note"></small></div>
     <svg id="star" viewBox="0 0 720 720" role="img" aria-label="Wind star diagram"></svg>
-    <p class="hint">Each point shows the track, the heading to steer, the correction (+ right, − left) and the groundspeed. Tap the star or drag the magenta dot to pick a track.</p>
+    <p class="hint">Each point shows the track, the heading to steer, the correction (+ right, − left) and the groundspeed.<span id="hint-sel"> Tap the star or drag the magenta dot to pick a track.</span></p>
   </section>
 
   <aside class="side">
@@ -197,12 +197,17 @@ dl { margin: 0; }
           <button type="button" data-step="45" id="step45">45°</button><button type="button" data-step="30" id="step30">30°</button>
         </div>
       </div>
+      <div class="row"><span>Selected track</span>
+        <div class="seg" role="group" aria-label="Show the selected track">
+          <button type="button" data-sel="1" id="sel1">On</button><button type="button" data-sel="0" id="sel0">Off</button>
+        </div>
+      </div>
       <p class="note">Use the same north (true or magnetic) for the wind and your tracks.</p>
     </section>
 
     <button class="print-btn" id="print" type="button" hidden>Print the wind star</button>
 
-    <section class="card track" aria-label="Selected track">
+    <section class="card track" id="trackcard" aria-label="Selected track">
       <h2>Selected track</h2>
       <div class="field">
         <label for="trk">Track <span class="unit">(°)</span></label>
@@ -231,7 +236,7 @@ dl { margin: 0; }
   'use strict';
   var RAD = Math.PI / 180, KEY = 'windstar.v1';
   var LIMITS = { wd: [0, 359], ws: [0, 150], tas: [20, 600], trk: [0, 359], dist: [0, 999] };
-  var state = { wd: 270, ws: 20, tas: 100, trk: 45, dist: 25, step: 45 };
+  var state = { wd: 270, ws: 20, tas: 100, trk: 45, dist: 25, step: 45, sel: 1 };
   var $ = function (id) { return document.getElementById(id); };
 
   // Wind triangle. Returns null when the track cannot be flown.
@@ -281,12 +286,14 @@ dl { margin: 0; }
     }
 
     // selected track, and the heading that holds it
+    if (s.sel) {
     var sel = solve(s.trk, s.wd, s.ws, s.tas);
     if (sel && Math.abs(sel.wca) >= 0.5) h += line('hdgline', sel.hdg, 62, R - 16);
     h += line('sel', s.trk, 62, R);
     p = pt(s.trk, R);
     h += '<circle class="handle" cx="' + f(p[0]) + '" cy="' + f(p[1]) + '" r="13"/>';
     h += '<circle class="grab" cx="' + f(p[0]) + '" cy="' + f(p[1]) + '" r="34"/>';
+    }
 
     // hub with wind arrow pointing the way the wind blows
     h += '<circle class="hub" cx="360" cy="360" r="62"/>';
@@ -295,7 +302,7 @@ dl { margin: 0; }
       p = pt(s.wd, R); // wind marker on the ring, at the bearing the wind comes from
       h += '<g transform="rotate(' + s.wd + ' 360 360)"><path class="windhead" d="M360 ' + (360 - R + 20) + 'l-10 -20h20z"/></g>';
     }
-    if (!compact) h += '<text class="key" x="360" y="708">Blue curve: groundspeed by track. Dashed circle: true airspeed.<tspan class="sel-key"> Dashed magenta: heading.</tspan></text>';
+    if (!compact) h += '<text class="key" x="360" y="708">Blue curve: groundspeed by track. Dashed circle: true airspeed.' + (s.sel ? '<tspan class="sel-key"> Dashed magenta: heading.</tspan>' : '') + '</text>';
     $('star').innerHTML = h;
   }
 
@@ -333,6 +340,10 @@ dl { margin: 0; }
       if (el !== skip) el.value = shown;
       if (r && r !== skip) r.value = state[k];
     });
+    $('sel1').setAttribute('aria-pressed', !!state.sel);
+    $('sel0').setAttribute('aria-pressed', !state.sel);
+    $('trackcard').hidden = !state.sel; $('hint-sel').hidden = !state.sel;
+    $('star').style.cursor = state.sel ? '' : 'default';
     $('step30').setAttribute('aria-pressed', state.step === 30);
     $('step45').setAttribute('aria-pressed', state.step === 45);
   }
@@ -362,7 +373,7 @@ dl { margin: 0; }
       btn.addEventListener('click', function () { set(btn.dataset.f, state[btn.dataset.f] + parseFloat(btn.dataset.d)); });
     });
     document.querySelectorAll('.seg button').forEach(function (btn) {
-      btn.addEventListener('click', function () { state.step = +btn.dataset.step; render(); });
+      btn.addEventListener('click', function () { if (btn.dataset.step) state.step = +btn.dataset.step; else state.sel = +btn.dataset.sel; render(); });
     });
 
     // printing is blocked inside an embedded preview, so the button only shows on a hosted page
@@ -386,7 +397,7 @@ dl { margin: 0; }
     });
     function end() { if (dragging) { dragging = false; setTimeout(function () { moved = false; }, 0); } }
     svg.addEventListener('pointerup', end); svg.addEventListener('pointercancel', end);
-    svg.addEventListener('click', function (e) { if (moved) return; var b = bearing(e); if (b !== null) set('trk', b); });
+    svg.addEventListener('click', function (e) { if (moved || !state.sel) return; var b = bearing(e); if (b !== null) set('trk', b); });
     // stop the page scrolling while the dot is dragged (iOS)
     svg.addEventListener('touchmove', function (e) { if (dragging) e.preventDefault(); }, { passive: false });
   }
@@ -396,6 +407,7 @@ dl { margin: 0; }
     if (!src) { try { src = JSON.parse(localStorage.getItem(KEY)); } catch (e) {} }
     if (src) Object.keys(state).forEach(function (k) { if (typeof src[k] === 'number' && isFinite(src[k])) state[k] = src[k]; });
     if (state.step !== 30) state.step = 45;
+    state.sel = state.sel ? 1 : 0;
     wire(); render();
     var lastW = 0; window.addEventListener('resize', function () { var n = $('star').getBoundingClientRect().width; if (n !== lastW) { lastW = n; drawStar(); } });
   }
