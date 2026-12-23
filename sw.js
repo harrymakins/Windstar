@@ -1,5 +1,5 @@
 // Keeps the app working with no signal. Bump VERSION whenever you change a file.
-const VERSION = 'windstar-2';
+const VERSION = 'windstar-3';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon-180.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {

@@ -145,6 +145,9 @@ dl { margin: 0; }
 #star .t-gs tspan { fill: var(--muted); }
 #star .t-gs .ca { fill: var(--track); font-weight: 700; }
 #star .t-na { font-size: 14px; fill: var(--warn); }
+#star.compact .t-trk { font-size: 16px; }
+#star.compact .t-hdg { font-size: 36px; }
+#star.compact .t-gs, #star.compact .t-na { font-size: 20px; }
 #star .ring { fill: none; stroke: var(--ink); stroke-width: 1.5; }
 #star .tick { stroke: var(--ink); stroke-width: 1; }
 #star .spoke { stroke: var(--ink); stroke-width: 1.5; }
@@ -249,7 +252,10 @@ dl { margin: 0; }
   function line(cls, b, r1, r2) { var a = pt(b, r1), c = pt(b, r2); return '<line class="' + cls + '" x1="' + f(a[0]) + '" y1="' + f(a[1]) + '" x2="' + f(c[0]) + '" y2="' + f(c[1]) + '"/>'; }
 
   function drawStar() {
-    var s = state, R = 222, h = '', b, p, i;
+    var svgEl = $('star'), w = svgEl.getBoundingClientRect().width;
+    var compact = w > 0 && w < 500; // phone: bigger lettering, smaller ring
+    svgEl.classList.toggle('compact', compact);
+    var s = state, R = compact ? 190 : 222, LR = compact ? 274 : 284, k = compact ? 1.35 : 1, h = '', b, p, i;
     // groundspeed curve against the TAS circle, both to the same scale
     var scale = R / (s.tas + s.ws), path = '';
     for (b = 0; b < 360; b += 3) {
@@ -263,12 +269,12 @@ dl { margin: 0; }
     h += '<path class="north" d="M360 ' + (360 - R - 2) + 'l-7 -13h14z"/>';
 
     for (b = 0; b < 360; b += s.step) {
-      var v = solve(b, s.wd, s.ws, s.tas); p = pt(b, 284);
+      var v = solve(b, s.wd, s.ws, s.tas); p = pt(b, LR);
       h += line('spoke', b, 62, R);
-      h += '<text class="t-trk" x="' + f(p[0]) + '" y="' + f(p[1] - 22) + '">TRK ' + d3(b) + '</text>';
+      h += '<text class="t-trk" x="' + f(p[0]) + '" y="' + f(p[1] - 22 * k) + '">TRK ' + d3(b) + '</text>';
       if (v) {
-        h += '<text class="t-hdg" x="' + f(p[0]) + '" y="' + f(p[1] + 6) + '">' + d3(v.hdg) + '</text>';
-        h += '<text class="t-gs" x="' + f(p[0]) + '" y="' + f(p[1] + 26) + '"><tspan class="ca">' + signed(v.wca) + '°</tspan>  ' + Math.round(v.gs) + '<tspan> kt</tspan></text>';
+        h += '<text class="t-hdg" x="' + f(p[0]) + '" y="' + f(p[1] + 6 * k) + '">' + d3(v.hdg) + '</text>';
+        h += '<text class="t-gs" x="' + f(p[0]) + '" y="' + f(p[1] + 26 * k) + '"><tspan class="ca">' + signed(v.wca) + '°</tspan>  ' + Math.round(v.gs) + '<tspan> kt</tspan></text>';
       } else {
         h += '<text class="t-na" x="' + f(p[0]) + '" y="' + f(p[1] + 6) + '">no go</text>';
       }
@@ -289,7 +295,7 @@ dl { margin: 0; }
       p = pt(s.wd, R); // wind marker on the ring, at the bearing the wind comes from
       h += '<g transform="rotate(' + s.wd + ' 360 360)"><path class="windhead" d="M360 ' + (360 - R + 20) + 'l-10 -20h20z"/></g>';
     }
-    h += '<text class="key" x="360" y="708">Blue curve: groundspeed by track. Dashed circle: true airspeed.<tspan class="sel-key"> Dashed magenta: heading.</tspan></text>';
+    if (!compact) h += '<text class="key" x="360" y="708">Blue curve: groundspeed by track. Dashed circle: true airspeed.<tspan class="sel-key"> Dashed magenta: heading.</tspan></text>';
     $('star').innerHTML = h;
   }
 
@@ -391,6 +397,7 @@ dl { margin: 0; }
     if (src) Object.keys(state).forEach(function (k) { if (typeof src[k] === 'number' && isFinite(src[k])) state[k] = src[k]; });
     if (state.step !== 30) state.step = 45;
     wire(); render();
+    var lastW = 0; window.addEventListener('resize', function () { var n = $('star').getBoundingClientRect().width; if (n !== lastW) { lastW = n; drawStar(); } });
   }
 
   var hot = window.claude && window.claude.hot;
