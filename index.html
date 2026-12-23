@@ -167,6 +167,7 @@ dl { margin: 0; }
 
 .print-btn { height: 44px; border-radius: 8px; border: 1px solid var(--ink); background: var(--ink); color: var(--paper); font: 700 15px var(--font-display); cursor: pointer; }
 .print-btn[hidden], .card[hidden], [hidden] { display: none !important; }
+.tool > .print-btn { grid-column: 1 / -1; }
 .print-head { display: none; }
 @media print {
   @page { margin: 12mm; }
@@ -175,7 +176,13 @@ dl { margin: 0; }
   }
   html, body { height: auto; }
   .app { display: block; padding: 0; min-height: 0; height: auto; }
-  .side, .hint, .tabs { display: none !important; }
+  .app > .side, .hint, .tabs, button.step, .link-btn, .print-btn { display: none !important; }
+  .tool, .tool.pair { display: block; padding: 0; max-width: 170mm; }
+  .tool .card, .tool-main { margin-bottom: 5mm; break-inside: avoid; }
+  .tool-main { display: block; }
+  .seg button { display: none; }
+  .seg button[aria-pressed="true"] { display: block; background: none; color: #000; }
+  .pill { border-color: #000; }
   .star-wrap { display: block; }
   .print-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; max-width: 170mm; margin: 0 auto 2mm; font: 700 16pt var(--font-num); border-bottom: 1.5pt solid #000; padding-bottom: 2mm; }
   .print-head small { font: 400 9pt var(--font-display); }
@@ -459,6 +466,7 @@ dl { margin: 0; }
     $('view-conversions').innerHTML =
       '<div class="card"><h2>Altitude and airspeed</h2>' +
         fld('alt', 'alt', 'Altitude', 'ft', 500) + fld('qnh', 'qnh', 'QNH', 'hPa', 1) + fld('oat', 'oat', 'Outside air temperature', '°C', 1) + fld('ias', 'ias', 'Indicated airspeed', 'kt', 5) +
+        '<p class="note">Use the temperature at the altitude you entered. For the cruise, take it from the spot wind chart (F214) or your outside air temperature gauge. Use the METAR temperature only with the aerodrome elevation.</p>' +
         '<dl class="out" id="al-out"></dl><button class="link-btn" type="button" id="use-tas"></button><div class="work" id="al-work"></div></div>' +
       '<div class="card"><h2>Units</h2>' + CONV.map(function (c) {
         return '<div class="field"><label for="' + c.k + '">' + c.label + '</label><div class="entry"><input id="' + c.k + '" data-k="' + c.k + '" type="number" inputmode="decimal" step="any">' +
@@ -499,6 +507,12 @@ dl { margin: 0; }
         fld('rwy', 'rwy', 'Runway', 'number', 1) + fld('rw-wd', 'wd', 'Wind from', '°', 10) + fld('rw-ws', 'ws', 'Wind speed', 'kt', 1) + fld('xlim', 'xlim', 'Your crosswind limit', 'kt', 1) +
         '<p class="note">Runway numbers are magnetic. Wind given by the tower or ATIS is magnetic; METAR and TAF winds are true. The wind here is shared with the wind star.</p>' +
       '</div></aside>';
+  }
+
+  function addPrintButtons() {
+    ['diversion', 'track-error', 'climb-descent', 'runway-wind', 'conversions'].forEach(function (v) {
+      $('view-' + v).insertAdjacentHTML('beforeend', '<button class="print-btn" id="print-' + v + '" type="button" hidden>Print this page</button>');
+    });
   }
 
   function drawTrackError() {
@@ -755,7 +769,7 @@ dl { margin: 0; }
 
     // printing is blocked inside an embedded preview, so the button only shows on a hosted page
     var framed = false; try { framed = window.self !== window.top; } catch (e) { framed = true; }
-    if (!framed && window.print) { $('print').hidden = false; $('print').addEventListener('click', function () { window.print(); }); }
+    if (!framed && window.print) document.querySelectorAll('.print-btn').forEach(function (b) { b.hidden = false; b.addEventListener('click', function () { window.print(); }); });
 
     var svg = $('star'), dragging = false, moved = false;
     function bearing(e) {
@@ -788,7 +802,7 @@ dl { margin: 0; }
     ['clm', 'dem'].forEach(function (k) { if ([0, 1, 2].indexOf(state[k]) < 0) state[k] = 0; });
     if (!(state.dvt >= 0 && state.dvt < 1440)) state.dvt = -1;
     Object.keys(SPEC).forEach(function (k) { var sp = SPEC[k]; if (sp.min !== undefined) state[k] = Math.min(sp.max, Math.max(sp.min, state[k])); });
-    buildTools(); wire(); render(); route();
+    buildTools(); addPrintButtons(); wire(); render(); route();
     var lastW = 0; window.addEventListener('resize', function () { var n = $('star').getBoundingClientRect().width; if (n !== lastW) { lastW = n; drawStar(); } });
   }
 
